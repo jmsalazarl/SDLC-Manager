@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shlex
 import shutil
 import tempfile
@@ -727,63 +726,6 @@ class IntegrationInstaller:
 
     def _codex_config(self) -> Path:
         return self.scope.root / ".codex" / "config.toml"
-
-    def _codex_mcp_block(self) -> str:
-        command = self._runtime_command()
-        args = command[1:]
-        return (
-            f"{CODEX_MCP_START}\n"
-            "[mcp_servers.sdlc-manager]\n"
-            f"command = {json.dumps(command[0])}\n"
-            f"args = {json.dumps(args, ensure_ascii=False)}\n"
-            'cwd = "."\n'
-            f"{CODEX_MCP_END}\n"
-        )
-
-    def _render_codex_mcp_config(self, existing: str) -> str:
-        has_start = CODEX_MCP_START in existing
-        has_end = CODEX_MCP_END in existing
-        if has_start != has_end:
-            raise IntegrationError("marcadores incompletos en la configuracion MCP de Codex")
-
-        if has_start:
-            before = existing.split(CODEX_MCP_START, 1)[0].rstrip()
-            after = existing.split(CODEX_MCP_END, 1)[1].lstrip()
-            existing = "\n\n".join(part for part in (before, after) if part)
-        else:
-            try:
-                parsed = tomllib.loads(existing) if existing.strip() else {}
-            except tomllib.TOMLDecodeError as error:
-                raise IntegrationError(
-                    "no se puede leer TOML de forma segura para Codex"
-                ) from error
-            servers = parsed.get("mcp_servers")
-            if isinstance(servers, dict) and "sdlc-manager" in servers:
-                raise IntegrationError(
-                    "mcp_servers.sdlc-manager ya existe con una configuracion ajena"
-                )
-            if re.search(r"(?m)^\[mcp_servers\.sdlc-manager\]\s*$", existing):
-                raise IntegrationError(
-                    "mcp_servers.sdlc-manager ya existe con una configuracion ajena"
-                )
-
-        block = self._codex_mcp_block()
-        content = f"{existing.rstrip()}\n\n{block}" if existing else block
-        try:
-            tomllib.loads(content)
-        except tomllib.TOMLDecodeError as error:
-            raise IntegrationError(
-                "la configuracion MCP generada para Codex no es TOML valido"
-            ) from error
-        return content
-
-    def _merge_codex_mcp_config(self, path: Path, report: dict[str, Any]) -> None:
-        existing = path.read_text(encoding="utf-8") if path.is_file() else ""
-        self._write_text(path, self._render_codex_mcp_config(existing), report)
-
-    def _validate_codex_mcp_config(self, path: Path) -> None:
-        existing = path.read_text(encoding="utf-8") if path.is_file() else ""
-        self._render_codex_mcp_config(existing)
 
     def _validate_json_mutation(
         self, path: Path, mutator: Callable[[dict[str, Any]], None]

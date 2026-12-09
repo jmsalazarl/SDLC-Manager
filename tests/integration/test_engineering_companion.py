@@ -398,3 +398,78 @@ def test_remove_codex_hooks_drops_empty_hooks_section(tmp_path: Path) -> None:
     assert not hooks_path.exists() or "hooks" not in json.loads(
         hooks_path.read_text(encoding="utf-8")
     )
+
+
+LEGACY_MCP_BLOCK = (
+    "# sdlc-manager-managed:mcp:start\n"
+    "[mcp_servers.sdlc-manager]\n"
+    'command = "uv"\n'
+    'args = ["run", "--frozen", "sdlc-manager"]\n'
+    "# sdlc-manager-managed:mcp:end\n"
+)
+EXTERNAL_CODEX_CONFIG = 'model = "gpt-5"\n\n[mcp_servers.other]\ncommand = "other"\n'
+
+
+def test_codex_install_removes_legacy_managed_mcp_block_and_keeps_external_config(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(EXTERNAL_CODEX_CONFIG + "\n" + LEGACY_MCP_BLOCK, encoding="utf-8")
+
+    installer = IntegrationInstaller(tmp_path)
+    installer.install(["codex"], project_id=PROJECT_ID)
+
+    content = config.read_text(encoding="utf-8")
+    assert "sdlc-manager-managed:mcp:" not in content
+    assert "mcp_servers.sdlc-manager]" not in content
+    parsed = tomllib.loads(content)
+    assert parsed["model"] == "gpt-5"
+    assert parsed["mcp_servers"] == {"other": {"command": "other"}}
+    assert parsed["plugins"]["sdlc-manager@sdlc-manager-local"] == {"enabled": True}
+
+
+def test_codex_uninstall_removes_legacy_managed_mcp_block_and_keeps_external_config(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(EXTERNAL_CODEX_CONFIG, encoding="utf-8")
+    installer = IntegrationInstaller(tmp_path)
+    installer.install(["codex"], project_id=PROJECT_ID)
+    config.write_text(
+        config.read_text(encoding="utf-8").rstrip() + "\n\n" + LEGACY_MCP_BLOCK,
+        encoding="utf-8",
+    )
+
+    installer.uninstall(["codex"])
+
+    content = config.read_text(encoding="utf-8")
+    assert "sdlc-manager-managed:" not in content
+    assert tomllib.loads(content) == tomllib.loads(EXTERNAL_CODEX_CONFIG)
+
+
+def test_codex_legacy_managed_mcp_block_only_file_is_removed_on_uninstall(tmp_path: Path) -> None:
+    config = tmp_path / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(LEGACY_MCP_BLOCK, encoding="utf-8")
+    installer = IntegrationInstaller(tmp_path)
+    installer.install(["codex"], project_id=PROJECT_ID)
+
+    installer.uninstall(["codex"])
+
+    assert not config.exists()
+
+
+def test_codex_incomplete_legacy_mcp_markers_are_rejected_without_writing(tmp_path: Path) -> None:
+    config = tmp_path / ".codex" / "config.toml"
+    config.parent.mkdir(parents=True)
+    broken = EXTERNAL_CODEX_CONFIG + "\n# sdlc-manager-managed:mcp:start\n"
+    config.write_text(broken, encoding="utf-8")
+    installer = IntegrationInstaller(tmp_path)
+
+    with pytest.raises(IntegrationError, match="marcadores incompletos"):
+        installer.install(["codex"], project_id=PROJECT_ID)
+
+    assert config.read_text(encoding="utf-8") == broken
+    assert not (tmp_path / ".sdlc-manager" / "providers" / "codex-plugin").exists()

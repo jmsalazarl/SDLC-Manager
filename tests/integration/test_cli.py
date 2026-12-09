@@ -224,6 +224,52 @@ def test_cli_hook_loads_claude_adapter_from_packaged_asset(tmp_path: Path) -> No
     )
 
 
+@pytest.mark.parametrize(
+    ("provider", "event", "payload"),
+    [
+        ("codex", "SessionStart", {"hook_event_name": "SessionStart", "cwd": "."}),
+        ("kiro", None, {"path": "src/payments.py"}),
+    ],
+)
+def test_cli_hook_runs_codex_and_kiro_adapters(
+    tmp_path: Path, provider: str, event: str | None, payload: dict[str, str]
+) -> None:
+    fake_cli = tmp_path / "fake_cli.py"
+    fake_cli.write_text(
+        "import json\n"
+        "print(json.dumps({'decision': 'WARN', 'recommendations': ['Revisar pagos']}))\n",
+        encoding="utf-8",
+    )
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "PYTHONPATH": f"{ROOT / 'src'}:{ROOT}",
+            "SDLC_MANAGER_COMMAND": f"{sys.executable} {fake_cli}",
+            "SDLC_MANAGER_PROJECT_ID": str(uuid4()),
+        }
+    )
+    command = [sys.executable, "-m", "sdlc_manager", "hook", provider]
+    if event:
+        command += ["--event", event]
+
+    process = subprocess.run(
+        command,
+        input=json.dumps(payload).encode("utf-8"),
+        capture_output=True,
+        cwd=tmp_path,
+        env=environment,
+        check=False,
+    )
+
+    assert process.returncode == 0, process.stderr.decode()
+    if provider == "codex":
+        output = json.loads(process.stdout)
+        assert output["hookSpecificOutput"]["hookEventName"] == "SessionStart"
+        assert "Revisar pagos" in output["hookSpecificOutput"]["additionalContext"]
+    else:
+        assert "Revisar pagos" in process.stdout.decode()
+
+
 def test_cli_rejects_invalid_json_uuid_and_oversized_input(tmp_path: Path) -> None:
     database = tmp_path / "invalid.db"
     invalid_json = invoke_cli(database, b"{not-json")
