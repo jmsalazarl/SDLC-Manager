@@ -10,6 +10,8 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
+COPY knowledge ./knowledge
+COPY migrations ./migrations
 RUN uv sync --frozen --no-dev --no-build
 
 FROM python:3.12-slim AS runtime
