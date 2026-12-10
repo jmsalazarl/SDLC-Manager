@@ -6,8 +6,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from ...domain.enums import ReviewStatus, WorkflowStatus
+from ...domain.errors import ErrorCode, SdlcError
 from ...domain.models import SdlcException, SdlcGate, SdlcStage, SdlcWorkflow
 from ...domain.ports.repositories import ProjectRepository, WorkflowRepository
+
+_INVALID_VALIDITY = "La vigencia de una excepcion debe ser una fecha ISO"
 
 
 class WorkflowService:
@@ -18,16 +21,16 @@ class WorkflowService:
     def get_for_project(self, project_id: UUID) -> dict[str, object]:
         project = self.projects.get(project_id)
         if project is None:
-            raise ValueError("Proyecto no encontrado")
+            raise SdlcError(ErrorCode.PROJECT_NOT_FOUND, "Proyecto no encontrado")
         workflow = self.workflows.get(project.workflow_id) if project.workflow_id else None
         if workflow is None:
-            raise ValueError("El proyecto no tiene workflow asignado")
+            raise SdlcError(ErrorCode.WORKFLOW_NOT_FOUND, "El proyecto no tiene workflow asignado")
         return self.describe(workflow.id)
 
     def describe(self, workflow_id: UUID) -> dict[str, object]:
         workflow = self.workflows.get(workflow_id)
         if workflow is None:
-            raise ValueError("Workflow no encontrado")
+            raise SdlcError(ErrorCode.WORKFLOW_NOT_FOUND, "Workflow no encontrado")
         stages = self.workflows.list_stages(workflow.id)
         gates = self.workflows.list_gates(workflow.id)
         exceptions = self.workflows.list_exceptions(workflow.id)
@@ -94,12 +97,12 @@ class WorkflowService:
     ) -> dict[str, object]:
         project = self.projects.get(project_id)
         if project is None:
-            raise ValueError("Proyecto no encontrado")
+            raise SdlcError(ErrorCode.PROJECT_NOT_FOUND, "Proyecto no encontrado")
         if project.workflow_id is None:
-            raise ValueError("El proyecto no tiene workflow asignado")
+            raise SdlcError(ErrorCode.WORKFLOW_NOT_FOUND, "El proyecto no tiene workflow asignado")
         source = self.workflows.get(project.workflow_id)
         if source is None:
-            raise ValueError("Workflow de origen no encontrado")
+            raise SdlcError(ErrorCode.WORKFLOW_NOT_FOUND, "Workflow de origen no encontrado")
         workflow = self.workflows.save_workflow(
             SdlcWorkflow(
                 id=uuid4(),
@@ -124,7 +127,9 @@ class WorkflowService:
             )
             for gate_data in data.get("gates", []):
                 if not isinstance(gate_data, dict):
-                    raise ValueError("Cada gate personalizado debe ser un objeto")
+                    raise SdlcError(
+                        ErrorCode.INVALID_ARGUMENT, "Cada gate personalizado debe ser un objeto"
+                    )
                 self.workflows.save_gate(
                     SdlcGate(
                         id=uuid4(),
@@ -139,7 +144,9 @@ class WorkflowService:
                 )
         for exception_data in exceptions or []:
             if not isinstance(exception_data, dict):
-                raise ValueError("Cada excepcion personalizada debe ser un objeto")
+                raise SdlcError(
+                    ErrorCode.INVALID_ARGUMENT, "Cada excepcion personalizada debe ser un objeto"
+                )
             valid_from = self._parse_datetime(exception_data.get("valid_from"))
             valid_until = self._parse_datetime(exception_data.get("valid_until"))
             self.workflows.save_exception(
@@ -166,8 +173,8 @@ class WorkflowService:
         if value is None:
             return None
         if not isinstance(value, str):
-            raise ValueError("La vigencia de una excepcion debe ser una fecha ISO")
+            raise SdlcError(ErrorCode.INVALID_ARGUMENT, _INVALID_VALIDITY)
         try:
             return datetime.fromisoformat(value)
         except ValueError as error:
-            raise ValueError("La vigencia de una excepcion debe ser una fecha ISO") from error
+            raise SdlcError(ErrorCode.INVALID_ARGUMENT, _INVALID_VALIDITY) from error

@@ -11,7 +11,7 @@ description: Exige evidencias antes del cierre tecnico.
 version: "1.0.0"
 severity: CRITICAL
 trigger:
-  event: file_change
+  event: file_changed
   file_extensions: [.artifact]
 scope: {}
 conditions: {}

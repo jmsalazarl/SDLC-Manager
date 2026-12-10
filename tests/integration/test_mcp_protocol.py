@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -219,3 +220,132 @@ async def test_mcp_practices_normalize_file_changed_event(tmp_path: Path) -> Non
 
     assert result.is_error is False
     assert [item["id"] for item in result.structured_content["practices"]] == [str(practice.id)]
+
+
+def _settings(tmp_path: Path, name: str) -> Settings:
+    root = Path(__file__).parents[2]
+    return Settings(
+        database_url=f"sqlite:///{tmp_path / name}",
+        policy_paths=[str(root / "knowledge" / "rules")],
+        project_root=root,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event", ["file_changed", "file_change"])
+async def test_mcp_rules_are_returned_for_canonical_and_alias_event(
+    tmp_path: Path, event: str
+) -> None:
+    server, container = get_server_for_tests(_settings(tmp_path, "events.db"))
+    project = container.service.create_project("Evento canonico")
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "get_applicable_rules",
+            {
+                "input": {
+                    "project_id": str(project.id),
+                    "event": event,
+                    "stage": "implementation",
+                    "changed_files": ["artifacts/sample.artifact"],
+                    "context": {},
+                }
+            },
+        )
+    assert result.is_error is False
+    assert [rule["id"] for rule in result.structured_content["rules"]] == ["DEMO-001"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_domain_error_is_structured_and_stable(tmp_path: Path) -> None:
+    server, _ = get_server_for_tests(_settings(tmp_path, "errors.db"))
+    missing = str(uuid4())
+    async with Client(server) as client:
+        result = await client.call_tool("get_sdlc_workflow", {"input": {"project_id": missing}})
+    assert result.is_error is True
+    expected = {
+        "error_code": "PROJECT_NOT_FOUND",
+        "message": "Proyecto no encontrado",
+        "retryable": False,
+    }
+    assert result.structured_content == expected
+    assert json.loads(result.content[0].text) == expected
+    assert missing not in result.content[0].text
+
+
+@pytest.mark.asyncio
+async def test_mcp_story_error_does_not_echo_identifiers(tmp_path: Path) -> None:
+    server, container = get_server_for_tests(_settings(tmp_path, "story.db"))
+    project = container.service.create_project("Historia ausente")
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "analyze_user_story",
+            {"input": {"project_id": str(project.id), "user_story_id": str(uuid4())}},
+        )
+    assert result.is_error is True
+    assert result.structured_content["error_code"] == "STORY_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_mcp_unexpected_error_is_generic_and_logged_without_leaking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    server, container = get_server_for_tests(_settings(tmp_path, "boom.db"))
+
+    def explode() -> list[dict]:
+        raise RuntimeError("secreto en /home/usuario/datos.db")
+
+    monkeypatch.setattr(container.service, "list_policies", lambda *_: explode())
+    async with Client(server) as client:
+        result = await client.call_tool("list_policies", {"input": {}})
+    assert result.is_error is True
+    assert result.structured_content == {
+        "error_code": "INTERNAL_ERROR",
+        "message": "Error interno del servidor",
+        "retryable": False,
+    }
+    assert "secreto" not in result.content[0].text
+    assert "Traceback" not in result.content[0].text
+    assert "secreto" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_mcp_successful_tool_is_unaffected_by_error_wrapper(tmp_path: Path) -> None:
+    server, _ = get_server_for_tests(_settings(tmp_path, "ok.db"))
+    async with Client(server) as client:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        result = await client.call_tool("health_check", {})
+    assert tools["get_sdlc_workflow"].input_schema["properties"]["input"]
+    assert tools["health_check"].output_schema is not None
+    assert result.is_error is False
+
+
+@pytest.mark.asyncio
+async def test_mcp_stdio_returns_structured_domain_error(tmp_path: Path) -> None:
+    root = Path(__file__).parents[2]
+    parameters = StdioServerParameters(
+        command=str(root / ".venv" / "bin" / "python"),
+        args=["-m", "sdlc_manager"],
+        env={
+            "SDLC_MANAGER_DATABASE_URL": f"sqlite:///{tmp_path / 'stdio-error.db'}",
+            "SDLC_MANAGER_POLICY_PATHS": json.dumps([str(root / "knowledge" / "rules")]),
+            "SDLC_MANAGER_PROJECT_ROOT": str(root),
+            "SDLC_MANAGER_AUTO_MIGRATE": "true",
+        },
+    )
+    async with Client(parameters) as client:
+        result = await client.call_tool("get_sdlc_workflow", {"input": {"project_id": PROJECT_ID}})
+    assert result.is_error is True
+    assert result.structured_content["error_code"] == "PROJECT_NOT_FOUND"
+
+
+def test_migrations_do_not_disable_existing_loggers(tmp_path: Path) -> None:
+    root = Path(__file__).parents[2]
+    logger = logging.getLogger("sdlc_manager.mcp.errors")
+    run_migrations(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'loggers.db'}",
+            policy_paths=[],
+            project_root=root,
+        )
+    )
+    assert logger.disabled is False

@@ -7,11 +7,16 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...domain.enums import PolicyApprovalStatus
+from ...domain.errors import ErrorCode, SdlcError
+from ...domain.events import normalize_event_name
 from ...domain.models import PolicyRule
 
 
-class PolicyLoadError(ValueError):
+class PolicyLoadError(SdlcError):
     """Indica que un archivo de politicas no cumple el contrato."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(ErrorCode.POLICY_LOAD_ERROR, message)
 
 
 class PolicyYamlModel(BaseModel):
@@ -58,7 +63,7 @@ class PolicyLoader:
                         description=policy.description,
                         version=policy.version,
                         severity=policy.severity,
-                        trigger=policy.trigger,
+                        trigger=self._normalize_trigger(policy.trigger),
                         scope=policy.scope,
                         conditions=policy.conditions,
                         required_evidence=policy.required_evidence,
@@ -70,6 +75,13 @@ class PolicyLoader:
                     )
                 )
         return policies
+
+    @staticmethod
+    def _normalize_trigger(trigger: dict[str, Any]) -> dict[str, Any]:
+        event = trigger.get("event")
+        if not isinstance(event, str):
+            return trigger
+        return {**trigger, "event": normalize_event_name(event)}
 
     @staticmethod
     def _load_file(path: Path) -> PolicyYamlModel:

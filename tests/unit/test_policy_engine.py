@@ -29,14 +29,14 @@ def test_invalid_yaml_is_identifiable(tmp_path: Path) -> None:
 
 def test_extension_rule_is_applicable() -> None:
     rules = load_engine().applicable_rules(
-        {"event": "file_change", "changed_files": ["artifacts/sample.artifact"]}
+        {"event": "file_changed", "changed_files": ["artifacts/sample.artifact"]}
     )
     assert [item.rule.id for item in rules] == ["DEMO-001"]
 
 
 def test_non_matching_event_is_not_applicable() -> None:
     rules = load_engine().applicable_rules(
-        {"event": "file_change", "changed_files": ["queries/report.sql"]}
+        {"event": "file_changed", "changed_files": ["queries/report.sql"]}
     )
     assert rules == []
 
@@ -50,7 +50,7 @@ def test_invalid_operator_is_rejected() -> None:
 
 def test_block_changes_to_pass_after_verified_evidence() -> None:
     engine = load_engine()
-    context = {"event": "file_change", "changed_files": ["artifacts/sample.artifact"]}
+    context = {"event": "file_changed", "changed_files": ["artifacts/sample.artifact"]}
     blocked = engine.evaluate_gate("task_completion", context, {"DEMO-001": set()}, uuid4())
     passed = engine.evaluate_gate(
         "task_completion",

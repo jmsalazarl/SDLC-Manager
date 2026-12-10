@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from ..domain.enums import EvaluationResult, EventProcessingStatus, SdlcEventType
+from ..domain.events import normalize_event_name
 from .schemas import UuidInput
 
 
@@ -32,7 +33,7 @@ def parse_event_type(value: Any) -> SdlcEventType:
         return value
     if isinstance(value, str):
         try:
-            return SdlcEventType(value)
+            return SdlcEventType(normalize_event_name(value))
         except ValueError as error:
             raise ValueError("event_type no esta soportado") from error
     raise ValueError("event_type debe ser texto")
