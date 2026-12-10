@@ -27,7 +27,7 @@ La prueba de protocolo inicia el servidor mediante `stdio`, descubre la herramie
 {
   "input": {
     "project_id": "00e57f27-4f4c-47d0-be96-84f1b7162a99",
-    "event": "file_change",
+    "event": "file_changed",
     "stage": "implementation",
     "changed_files": ["artifacts/sample.artifact"],
     "context": {}

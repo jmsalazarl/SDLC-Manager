@@ -4,7 +4,7 @@ description: Ejemplo ficticio que exige comparar una referencia base y validar c
 version: "1.0.0"
 severity: CRITICAL
 trigger:
-  event: file_change
+  event: file_changed
   file_extensions:
     - .artifact
 scope: {}

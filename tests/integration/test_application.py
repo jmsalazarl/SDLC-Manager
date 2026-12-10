@@ -14,7 +14,7 @@ def test_evaluate_gate_and_evidence_lifecycle(container) -> None:
         project.id,
         story.id,
         "task_completion",
-        {"event": "file_change", "changed_files": ["artifacts/sample.artifact"]},
+        {"event": "file_changed", "changed_files": ["artifacts/sample.artifact"]},
     )
     assert blocked["result"] == EvaluationResult.BLOCK
     assert set(blocked["missing_evidence"]) == {
@@ -39,7 +39,7 @@ def test_evaluate_gate_and_evidence_lifecycle(container) -> None:
         project.id,
         story.id,
         "task_completion",
-        {"event": "file_change", "changed_files": ["artifacts/sample.artifact"]},
+        {"event": "file_changed", "changed_files": ["artifacts/sample.artifact"]},
     )
     assert passed["result"] == EvaluationResult.PASS
 
@@ -72,3 +72,18 @@ def test_project_isolation_and_user_story_analysis(container) -> None:
     assert "missing_description" in analysis["issues"]
     assert "missing_acceptance_criteria" in analysis["issues"]
     assert service.start_sprint(second.id)["total_stories"] == 0
+
+
+def test_evaluate_gate_infers_canonical_event_from_changed_files(container) -> None:
+    service = container.service
+    project = service.create_project("Evento inferido")
+    story = service.create_story(project.id, "Actualizar artefacto", "Descripcion", ["WHEN ok"])
+
+    decision = service.evaluate_gate(
+        project.id,
+        story.id,
+        "task_completion",
+        {"changed_files": ["artifacts/sample.artifact"]},
+    )
+
+    assert "DEMO-001" in decision["triggered_rules"]

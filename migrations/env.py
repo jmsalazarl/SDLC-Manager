@@ -9,7 +9,8 @@ from sdlc_manager.infrastructure.database.models import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Sin esto se desactivan los loggers ya creados (p. ej. los de sdlc_manager y mcp).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

@@ -31,6 +31,7 @@ from ..application.schemas import (
 from ..config import Settings, get_settings
 from ..domain.enums import KnowledgeScope, ReviewStatus
 from ..infrastructure.container import ApplicationContainer, build_container
+from .errors import tool_errors
 from .stdio_transport import run_stdio
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
     service = container.service
 
     @server.tool()
+    @tool_errors
     async def health_check() -> dict[str, Any]:
         """Verifica el estado local del servidor y sus dependencias."""
         return {
@@ -58,11 +60,13 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         }
 
     @server.tool()
+    @tool_errors
     async def list_policies(input: ListPoliciesInput) -> dict[str, Any]:
         """Lista politicas YAML filtradas por estado y severidad."""
         return {"policies": service.list_policies(input.status, input.severity)}
 
     @server.tool()
+    @tool_errors
     async def get_applicable_rules(input: ApplicableRulesInput) -> dict[str, Any]:
         """Obtiene reglas aplicables a un evento del SDLC."""
         return {
@@ -78,6 +82,7 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         }
 
     @server.tool()
+    @tool_errors
     async def evaluate_gate(input: EvaluateGateInput) -> dict[str, Any]:
         """Evalua un gate y persiste la decision determinista."""
         return service.evaluate_gate(
@@ -85,18 +90,21 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         )
 
     @server.tool()
+    @tool_errors
     async def register_experience(input: RegisterExperienceInput) -> dict[str, Any]:
         """Registra una experiencia en estado pendiente de revision."""
         experience = service.register_experience(**input.model_dump())
         return {"id": str(experience.id), "review_status": experience.review_status.value}
 
     @server.tool()
+    @tool_errors
     async def search_experiences(input: SearchExperiencesInput) -> dict[str, Any]:
         """Busca experiencias aprobadas por texto, componente o etiquetas."""
         experiences = service.search_experiences(**input.model_dump())
         return {"experiences": [_experience_to_dict(item) for item in experiences]}
 
     @server.tool()
+    @tool_errors
     async def review_experience(input: ReviewExperienceInput) -> dict[str, Any]:
         """Aprueba o rechaza una memoria tecnica de forma explicita."""
         experience = service.review_experience(
@@ -107,51 +115,60 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         return _experience_to_dict(experience)
 
     @server.tool()
+    @tool_errors
     async def register_evidence(input: RegisterEvidenceInput) -> dict[str, Any]:
         """Registra evidencia como PENDING sin verificarla automaticamente."""
         evidence = service.register_evidence(**input.model_dump())
         return _evidence_to_dict(evidence)
 
     @server.tool()
+    @tool_errors
     async def verify_evidence(input: VerifyEvidenceInput) -> dict[str, Any]:
         """Registra una aprobacion humana o rechazo explicito de evidencia."""
         evidence = service.verify_evidence(**input.model_dump())
         return _evidence_to_dict(evidence)
 
     @server.tool()
+    @tool_errors
     async def analyze_user_story(input: AnalyzeStoryInput) -> dict[str, Any]:
         """Analiza completitud verificable de una historia de usuario."""
         return service.analyze_user_story(input.project_id, input.user_story_id)
 
     @server.tool()
+    @tool_errors
     async def start_sprint(input: StartSprintInput) -> dict[str, Any]:
         """Analiza las historias de un proyecto o sprint."""
         return service.start_sprint(input.project_id, input.sprint_id)
 
     @server.tool()
+    @tool_errors
     async def create_project(input: CreateProjectInput) -> dict[str, Any]:
         """Crea un proyecto local para preparar datos de analisis."""
         project = service.create_project(input.name, input.description)
         return {"id": str(project.id), "name": project.name}
 
     @server.tool()
+    @tool_errors
     async def create_sprint(input: CreateSprintInput) -> dict[str, Any]:
         """Crea un sprint dentro de un proyecto existente."""
         sprint = service.create_sprint(**input.model_dump())
         return {"id": str(sprint.id), "project_id": str(sprint.project_id), "status": sprint.status}
 
     @server.tool()
+    @tool_errors
     async def create_user_story(input: CreateStoryInput) -> dict[str, Any]:
         """Crea una historia de usuario local para el analisis del SDLC."""
         story = service.create_story(**input.model_dump())
         return {"id": str(story.id), "project_id": str(story.project_id), "status": story.status}
 
     @server.tool()
+    @tool_errors
     async def get_sdlc_workflow(input: GetWorkflowInput) -> dict[str, Any]:
         """Devuelve el workflow asignado al proyecto."""
         return container.workflow_service.get_for_project(input.project_id)
 
     @server.tool()
+    @tool_errors
     async def customize_sdlc_workflow(input: CustomizeWorkflowInput) -> dict[str, Any]:
         """Crea una version derivada del workflow del proyecto."""
         return container.workflow_service.customize(
@@ -163,6 +180,7 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         )
 
     @server.tool()
+    @tool_errors
     async def register_practice(input: RegisterPracticeInput) -> dict[str, Any]:
         """Registra una practica pendiente sin crear un bloqueo."""
         practice = service.register_practice(
@@ -180,6 +198,7 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         return _practice_to_dict(practice)
 
     @server.tool()
+    @tool_errors
     async def list_practices(input: ListPracticesInput) -> dict[str, Any]:
         """Lista practicas aprobadas o, si se solicita, pendientes."""
         return {
@@ -189,6 +208,7 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         }
 
     @server.tool()
+    @tool_errors
     async def review_practice(input: ReviewPracticeInput) -> dict[str, Any]:
         """Aprueba o rechaza una practica sin convertirla en politica."""
         practice = service.review_practice(
@@ -199,13 +219,13 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         return _practice_to_dict(practice)
 
     @server.tool()
+    @tool_errors
     async def get_applicable_practices(input: ApplicablePracticesInput) -> dict[str, Any]:
         """Obtiene recomendaciones aprobadas para un contexto SDLC."""
         context = dict(input.context)
-        event = "file_change" if input.event == "file_changed" else input.event
         context.update(
             {
-                "event": event,
+                "event": input.event,
                 "stage": input.stage,
                 "changed_files": input.changed_files,
                 "component": input.component,
@@ -221,6 +241,7 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
         }
 
     @server.tool()
+    @tool_errors
     async def process_sdlc_event(input: SdlcEvent) -> dict[str, Any]:
         """Procesa un evento normalizado con idempotencia local."""
         return container.event_processor.process(input).model_dump(mode="json")

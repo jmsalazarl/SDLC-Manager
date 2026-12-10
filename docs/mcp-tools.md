@@ -50,7 +50,7 @@ Entrada conceptual:
   "user_story_id": "uuid-de-la-historia",
   "gate": "task_completion",
   "context": {
-    "event": "file_change",
+    "event": "file_changed",
     "changed_files": ["artifacts/sample.artifact"]
   }
 }
@@ -82,7 +82,30 @@ Recibe un objeto de evento con `event_id`, `event_type`, `source_client`, alcanc
 
 Los eventos sin evaluación de gate devuelven `decision: null`; esto no representa `PASS`. Los reintentos del mismo evento devuelven `status: DUPLICATE` y no repiten evaluaciones ni auditorías. Si el mismo `event_id` contiene otro payload, devuelve `EVENT_ID_REUSED`.
 
+## Nombres de evento
+
+El nombre canónico del evento de archivo es `file_changed`. `file_change` se acepta como alias obsoleto en las herramientas MCP (incluidos `get_applicable_rules`, `get_applicable_practices` y `process_sdlc_event`), en el CLI `event process --stdin`, en las reglas YAML y en las prácticas, y registra una advertencia en `stderr`. Ambos nombres devuelven las mismas reglas y prácticas.
+
 ## Errores
 
 Los errores de validación de entrada son rechazados por el esquema MCP. Los errores de dominio incluyen proyecto o historia inexistente, política inválida y referencia de evidencia no permitida. No se aceptan rutas locales absolutas ni segmentos `..`.
 
+Los errores de dominio y los inesperados se devuelven con `isError: true`. El texto y `structuredContent` llevan el mismo objeto JSON; no incluyen trazas, rutas internas ni valores rechazados:
+
+```json
+{"error_code": "PROJECT_NOT_FOUND", "message": "Proyecto no encontrado", "retryable": false}
+```
+
+| `error_code` | Cuándo |
+| --- | --- |
+| `PROJECT_NOT_FOUND` | El proyecto no existe. |
+| `STORY_NOT_FOUND` | La historia no existe en el proyecto. |
+| `WORKFLOW_NOT_FOUND` | El proyecto no tiene workflow o este no existe. |
+| `INVALID_ARGUMENT` | Argumento de dominio inválido (por ejemplo, gate no configurado o referencia de evidencia no permitida). |
+| `POLICY_LOAD_ERROR` | Una política YAML no cumple el contrato. |
+| `POLICY_EVALUATION_ERROR` | Una condición de una política usa un operador no permitido o no cumple el contrato cerrado. |
+| `INTERNAL_ERROR` | Error inesperado; la traza solo se registra en `stderr`. |
+
+El esquema publicado de `process_sdlc_event` enumera solo los nombres canónicos; el alias `file_change` se acepta al validar la entrada aunque no aparezca en ese enum.
+
+Pendiente: el procesador de eventos y el CLI siguen devolviendo `APPLICATION_ERROR` para los errores de caso de uso. Alinearlos con estos códigos es la tarea 2.3 de SPEC-012 y requiere una decisión; queda diferido.

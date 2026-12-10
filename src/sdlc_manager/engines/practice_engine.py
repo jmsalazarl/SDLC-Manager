@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import PurePath
 from typing import Any
 
+from ..domain.events import event_names_match, with_canonical_event
 from ..domain.models import EngineeringPractice
 
 
@@ -13,6 +14,7 @@ class PracticeEngine:
         self.practices = practices
 
     def applicable(self, context: dict[str, Any]) -> list[EngineeringPractice]:
+        context = with_canonical_event(context)
         return [
             practice
             for practice in self.practices
@@ -32,7 +34,7 @@ class PracticeEngine:
         if practice.scope.value == "ORGANIZATION" and practice.organization_id != organization_id:
             return False
         event = triggers.get("event")
-        if event and event != context.get("event"):
+        if event and not event_names_match(event, context.get("event")):
             return False
         stage = triggers.get("stage")
         if stage and stage != context.get("stage"):

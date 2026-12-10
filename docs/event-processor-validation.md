@@ -73,7 +73,7 @@ Los eventos sin evaluación de gate usan `decision: null`; no se convierten en `
 | `sprint_started` | Ejecuta `start_sprint`; devuelve `WARN` si existen historias con riesgos. |
 | `user_story_started` | Ejecuta `analyze_user_story`; devuelve `BLOCK` si la HU está incompleta. |
 | `sdd_task_started` | Analiza la HU; si recibe `context.gate`, evalúa el gate solicitado. |
-| `file_changed` | Consulta políticas, prácticas y experiencias relevantes; mapea el evento a `file_change` para conservar compatibilidad con YAML. |
+| `file_changed` | Consulta políticas, prácticas y experiencias relevantes; usa el nombre canónico `file_changed` con las políticas y prácticas. |
 | `task_completed` | Evalúa `context.gate` o `task_completion`. |
 | `gate_evaluation_requested` | Evalúa el gate declarado en `context.gate`. |
 | `incident_recorded` | Registra el evento y consulta experiencias si el contexto incluye filtros. |

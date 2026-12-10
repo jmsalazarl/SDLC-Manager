@@ -203,7 +203,7 @@ class SdlcEventProcessor:
         rules = self.service.get_applicable_rules(
             project_id=event.project_id,
             user_story_id=event.user_story_id,
-            event=self._policy_event(event),
+            event=event.event_type.value,
             stage=event.stage or event.event_type.value,
             changed_files=event.affected_files,
             component=self._context_text(event.context, "component"),
@@ -252,7 +252,7 @@ class SdlcEventProcessor:
         component = resolve_component(context, event.affected_files)
         context.update(
             {
-                "event": SdlcEventProcessor._policy_event(event),
+                "event": event.event_type.value,
                 "stage": event.stage or event.event_type.value,
                 "changed_files": event.affected_files,
                 "project_id": str(event.project_id) if event.project_id else None,
@@ -262,12 +262,6 @@ class SdlcEventProcessor:
         if component:
             context["component"] = component
         return context
-
-    @staticmethod
-    def _policy_event(event: SdlcEvent) -> str:
-        if event.event_type == SdlcEventType.FILE_CHANGED:
-            return "file_change"
-        return event.event_type.value
 
     @staticmethod
     def _gate_for(event: SdlcEvent) -> str:

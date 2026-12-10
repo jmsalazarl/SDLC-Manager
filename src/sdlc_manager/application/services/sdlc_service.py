@@ -12,6 +12,8 @@ from ...domain.enums import (
     MemoryType,
     ReviewStatus,
 )
+from ...domain.errors import ErrorCode, SdlcError
+from ...domain.events import CANONICAL_FILE_CHANGED
 from ...domain.models import (
     AuditEntry,
     EngineeringExperience,
@@ -40,8 +42,16 @@ from ...engines.practice_engine import PracticeEngine
 from ...engines.workflow_engine import WorkflowEngine
 
 
-class ApplicationError(ValueError):
+class ApplicationError(SdlcError):
     """Error seguro y esperado de un caso de uso."""
+
+    def __init__(
+        self,
+        message: str,
+        code: ErrorCode = ErrorCode.INVALID_ARGUMENT,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(code, message, retryable)
 
 
 class SdlcService:
@@ -197,15 +207,19 @@ class SdlcService:
         )
         project = self._require_project(project_id)
         if project.workflow_id is None:
-            raise ApplicationError("El proyecto no tiene workflow asignado")
+            raise ApplicationError(
+                "El proyecto no tiene workflow asignado", ErrorCode.WORKFLOW_NOT_FOUND
+            )
         workflow = self.workflows.get(project.workflow_id)
         if workflow is None:
-            raise ApplicationError("El workflow del proyecto no existe")
+            raise ApplicationError(
+                "El workflow del proyecto no existe", ErrorCode.WORKFLOW_NOT_FOUND
+            )
         configured_gate = next(
             (item for item in self.workflows.list_gates(workflow.id) if item.code == gate), None
         )
         if configured_gate is None:
-            raise ApplicationError(f"Gate no configurado en el workflow: {gate}")
+            raise ApplicationError("Gate no configurado en el workflow")
         exceptions = self.workflows.list_exceptions(workflow.id)
         rule_context["design_required"] = bool(rule_context.get("design_required", False))
         evidence = self.evidences.list_for_story(project_id, user_story_id)
@@ -475,13 +489,15 @@ class SdlcService:
     def _require_project(self, project_id: UUID) -> Project:
         project = self.projects.get(project_id)
         if project is None:
-            raise ApplicationError("Proyecto no encontrado")
+            raise ApplicationError("Proyecto no encontrado", ErrorCode.PROJECT_NOT_FOUND)
         return project
 
     def _require_story(self, project_id: UUID, story_id: UUID) -> UserStory:
         story = self.stories.get_for_project(project_id, story_id)
         if story is None:
-            raise ApplicationError("Historia no encontrada en el proyecto")
+            raise ApplicationError(
+                "Historia no encontrada en el proyecto", ErrorCode.STORY_NOT_FOUND
+            )
         return story
 
     @staticmethod
@@ -552,7 +568,7 @@ class SdlcService:
         if gate == "development_start":
             return "development_start"
         if changed_files:
-            return "file_change"
+            return CANONICAL_FILE_CHANGED
         return gate
 
     @staticmethod

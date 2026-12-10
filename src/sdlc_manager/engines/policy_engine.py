@@ -5,12 +5,17 @@ from datetime import UTC
 from typing import Any
 
 from ..domain.enums import EvaluationResult
+from ..domain.errors import ErrorCode, SdlcError
+from ..domain.events import event_names_match, with_canonical_event
 from ..domain.models import GateDecision, PolicyRule
 from .condition_evaluator import ConditionEvaluationError, ConditionEvaluator
 
 
-class PolicyEvaluationError(ValueError):
+class PolicyEvaluationError(SdlcError):
     """Indica un error en la evaluacion de una condicion declarativa."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(ErrorCode.POLICY_EVALUATION_ERROR, message)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +43,7 @@ class PolicyEngine:
 
     def applicable_rules(self, context: dict[str, Any]) -> list[ApplicableRule]:
         result: list[ApplicableRule] = []
+        context = with_canonical_event(context)
         for policy in self.policies:
             if not policy.enabled or not self._trigger_matches(policy.trigger, context):
                 continue
@@ -119,7 +125,7 @@ class PolicyEngine:
 
     def _trigger_matches(self, trigger: dict[str, Any], context: dict[str, Any]) -> bool:
         event = trigger.get("event")
-        if event and event != context.get("event"):
+        if event and not event_names_match(event, context.get("event")):
             return False
         stages = trigger.get("stages")
         if stages and context.get("stage") not in stages:
