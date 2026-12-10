@@ -1,0 +1,28 @@
+specId: SPEC-011
+name: sdlc-companion-direction
+version: 0.2.0
+status: proposed
+owner: project-owner
+createdAt: "2026-12-08"
+updatedAt: "2026-12-08"
+documents:
+  - requirements.md
+  - design.md
+  - tasks.md
+dependencies:
+  - SPEC-004
+  - SPEC-005
+  - SPEC-006
+  - SPEC-008
+  - SPEC-010
+children:
+  - SPEC-012
+  - SPEC-013
+  - SPEC-014
+  - SPEC-015
+decisions:
+  - .sdd/adrs/0013-modelo-de-cinco-piezas-y-superficies-mcp.md
+  - .sdd/adrs/0014-fuente-de-verdad-y-exportacion-nativa.md
+  - .sdd/adrs/0015-separacion-organizacion-y-personal.md
+  - .sdd/adrs/0016-opencode-en-pausa.md
+  - .sdd/adrs/0017-orden-de-validacion-de-clientes.md
