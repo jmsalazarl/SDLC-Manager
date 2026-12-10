@@ -1,0 +1,127 @@
+# Visión: SDLC Manager como compañero de ingeniería
+
+Fecha: 8 de diciembre de 2026. Documentos relacionados: [épica SPEC-011](../.sdd/specs/sdlc-companion-direction/requirements.md), [roadmap](roadmap.md) y [ADR 0013 a 0017](../.sdd/adrs/README.md).
+
+Este documento es la fuente de los **hechos verificados**, de las **capacidades de los clientes** y del **registro de decisiones**. Las specs y los ADR enlazan aquí en lugar de repetirlos.
+
+## 1. Propósito
+
+SDLC Manager debe ser **una única fuente de verdad** para conducir el SDLC de los proyectos del mantenedor y recordar, entre sesiones y clientes de IA: preferencias de stack, steerings (reglas que el agente debe seguir), skills (procedimientos), hooks (cuándo se activa algo) y gates (qué bloquea).
+
+Hoy es un servidor MCP de gobernanza con 21 herramientas, motores deterministas y un procesador de eventos. Funciona, pero no tiene el concepto de "este proyecto usa Quarkus, Panache y GitLab CI" ni lo entrega al agente en el momento correcto.
+
+Objetivo de diseño: dada una tarea (proyecto, fase, archivos), entregar en una sola respuesta determinista el perfil, los steerings, las reglas, los skills y los gates que aplican, y exportar esos mismos contenidos en el formato nativo de cada cliente para que funcionen aunque el MCP no esté conectado.
+
+## 2. Estado actual verificado
+
+Contrastado con el código de `main` (commit `eadeff6`, 2026-12-10), que incluye la PR #24 y las PR de Dependabot #27 y #28 fusionadas.
+
+| Hecho | Evidencia |
+|---|---|
+| El nombre del evento de archivo no es canónico: el enum usa `file_changed` y las reglas YAML `file_change`. `get_applicable_rules` no normaliza. | `domain/enums.py:54`, `knowledge/rules/demo/forms.yaml:7`, `engines/policy_engine.py:121-123`. Reproducido: `event="file_change"` devuelve `DEMO-001`; `event="file_changed"` devuelve `[]`. El error es parcial: `process_sdlc_event`, el CLI y `get_applicable_practices` sí traducen (`event_processor.py:267-269`, `mcp/server.py:205`, `sdlc_service.py:551-556`). El README (línea 277) pide `file_change`. **D-01 aceptada: canónico `file_changed`.** |
+| Los errores de dominio llegan al cliente MCP como error genérico. | Reproducido: `Error executing tool get_sdlc_workflow`. Los errores propios heredan de `ValueError`, no de `ToolError` del SDK. |
+| Clases grandes. | `SdlcService`: 593 líneas; `installer.py`: **1.045** líneas (el diagnóstico previo decía más de 1.100). |
+| Ningún cliente está validado de punta a punta. | `docs/framework-architecture-audit.md`: Kiro y Codex `PARTIAL`; OpenCode y Claude Code `NOT TESTED`. Sin adaptador de CI. En Kiro un hook real produjo la recomendación, pero no se confirmó que el agente la recibiera. |
+| No existe perfil de stack. | `Project` solo tiene `name`, `description` y `workflow_id` (`domain/models.py:20-26`). `MemoryType.PREFERENCE` y `technology` son texto libre. |
+| Documentación pesada. | 7.396 líneas `.md` contra 5.770 de `src/`. |
+| Sin licencia. | No existe `LICENSE*` ni campo `license` en `pyproject.toml`. |
+| `.sdd/backups` versionado. | 3 archivos; el manifiesto contiene una ruta absoluta de la máquina del autor. |
+| Transporte `stdio` propio con atributo privado. | `mcp/stdio_transport.py:72` usa `server._lowlevel_server`; el SDK 2.3.0 ofrece `MCPServer.run(transport="stdio")`. |
+| Solo herramientas MCP. | `mcp/server.py`: 21 `@server.tool()`, 0 recursos, 0 prompts. |
+| ADR duplicados. | `.sdd/adrs/` (0001 a 0012) es el canónico: lo referencian `traceability.yaml`, las `spec.yaml` y `AGENTS.md`. `docs/adr/` (0001 a 0006) tiene redacción distinta. No se corrige en esta rama. |
+
+## 3. Casos de uso
+
+- **CU-1. Tarea en un proyecto Quarkus.** El agente llama a `get_task_context` con la fase `development` y recibe el perfil, el steering de convenciones REST que coincide con `**/*Resource.java`, las reglas y los skills aplicables.
+- **CU-2. Trabajo diario en Kiro Crew (organización).** `sdlc-manager export kiro` deja las reglas de ámbito en `~/.kiro/` y las del proyecto en `<repo>/.kiro/`; el agente funciona con esos archivos aunque el MCP no esté conectado, y `get_task_context` agrega reglas, gates y memoria cuando lo está. Es el campo de pruebas principal.
+- **CU-3. Proyecto personal en Codex.** `sdlc-manager export codex` genera un bloque administrado en `AGENTS.md`, skills en `.agents/skills/` y un hook de inicio de sesión con contexto compacto.
+- **CU-4. Cierre con gate.** `task_completed` evalúa reglas y evidencias. Las evidencias automáticas quedan `PENDING`; solo una persona las pasa a `VERIFIED`. `BLOCK` solo donde el cliente permite enforcement y tras una prueba real.
+- **CU-5. Preferencia nueva sin mezclar ámbitos.** "En proyectos personales siempre uso Testcontainers" se aprueba y se publica en el catálogo **personal**. Lo de la organización nunca llega a un repositorio personal ni al revés.
+
+## 4. Alcance
+
+Dentro: catálogo por ámbito (perfil, steerings, skills); recursos y prompts MCP y `get_task_context`; exportación nativa a Kiro, Codex y luego Claude Code; prerrequisitos técnicos; validación de punta a punta, Kiro primero.
+
+Fuera:
+- **OpenCode:** en pausa, no se elimina (ADR 0016).
+- **HTTP y autenticación:** fuera de alcance (D-02 aceptada: solo `stdio`).
+- Servicios remotos, telemetría y bases distintas de SQLite.
+- Ejecución de código desde steerings o skills dentro del servidor; selección de reglas con LLM.
+- Contenido o información interna de la organización en este repositorio.
+- Aprobación automática de evidencias o steerings.
+
+## 5. Capacidades de los clientes (verificadas el 8 de diciembre de 2026)
+
+| Capacidad | Kiro (IDE, CLI) y Kiro Crew | Codex | Claude Code |
+|---|---|---|---|
+| Steerings | `.kiro/steering/*.md`, front matter `inclusion: always`, `fileMatch`, `manual`, `auto` (primera línea). `AGENTS.md` siempre se incluye, sin modos | `AGENTS.md` de la raíz al directorio actual; 32 KiB combinados por defecto | `CLAUDE.md`; lee `AGENTS.md` solo si no hay `CLAUDE.md`; `.claude/rules/` con `paths:` |
+| Modos de inclusión | CLI V3: los cuatro. CLI V1/V2: solo `always` se carga solo | n/a | n/a |
+| Skills `SKILL.md` | Kiro: `.kiro/skills/` (workspace) y `~/.kiro/skills/` (global). Crew además tiene los suyos en `~/.kiro/crew/skills/` | `.agents/skills/` | `.claude/skills/` |
+| Hooks | Kiro: `.kiro/hooks/*.json` (`v1`), `SessionStart`, `PromptSubmit`, `PreToolUse` (puede bloquear), `PostToolUse`, `PostFileSave`. Crew: `~/.kiro/crew/hooks.json` y scripts en `~/.kiro/hooks`; los hooks de proyecto no se ejecutan | `.codex/hooks.json`; cada hook se confía por huella; `additionalContext` 2.500 tokens por defecto | Hooks documentados (SPEC-010) |
+| Herramientas MCP | Sí (Crew: desde su panel de MCP) | Sí | Sí |
+| Recursos MCP | Kiro: menú `#`, los inicia la persona. Crew: `NOT_VERIFIED` | Solo el modelo (`list_mcp_resources`, `read_mcp_resource`) | `@servidor:uri` (terceros) |
+| Prompts MCP | Kiro: menú `#`. Crew: `NOT_VERIFIED` | **No soportados** (terceros) | `/mcp__servidor__prompt` (terceros) |
+| Agentes personalizados | No cargan steerings ni skills sin `resources` | n/a | n/a |
+
+Consecuencias:
+1. Las **herramientas** son la única superficie MCP común a los tres clientes: `get_task_context` es una herramienta.
+2. Los **prompts** no son vía principal de skills (Codex no los consume): los skills viajan como archivos `SKILL.md`.
+3. La carga automática depende de archivos exportados y hooks, no de recursos ni prompts.
+
+**Kiro en el trabajo (D-06 aceptada: IDE-like, "Kiro Crew"):** Jorge usa en el trabajo una aplicación con ventana que llama **Kiro Crew**, parecida al Kiro IDE pero más orientada a RAG, MCPs y memoria persistente, y la atribuye a Amazon; se conecta a través de un gateway de la organización. Se trata la superficie como IDE: los modos `fileMatch`, `manual` y `auto` aplican. El respaldo compatible con el CLI (steerings críticos con `inclusion: always`) queda como opción. Detalle y fuentes en la sección 5.1.
+
+Fuentes oficiales: [Kiro steering](https://kiro.dev/docs/steering/), [Kiro hooks](https://kiro.dev/docs/hooks/), [Kiro hook types](https://kiro.dev/docs/hooks/types/), [Kiro skills](https://kiro.dev/docs/skills/), [Kiro Crew steering](https://kiro.dev/docs/crew/capabilities/steering/), [Kiro Crew skills](https://kiro.dev/docs/crew/capabilities/skills/), [Kiro Crew hooks](https://kiro.dev/docs/crew/capabilities/hooks/), [Kiro Crew backends](https://kiro.dev/docs/crew/features/agent-backends/), [Codex AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md), [Codex skills](https://learn.chatgpt.com/docs/build-skills.md), [Codex hooks](https://developers.openai.com/codex/hooks), [Claude Code memoria](https://code.claude.com/docs/en/memory), [Claude Code skills](https://code.claude.com/docs/en/skills). Terceros (`NOT_VERIFIED`): [harnessnotes.com/mcp](http://harnessnotes.com/mcp), [canimcp.dev/client/codex](https://canimcp.dev/client/codex/), [issue kiro-cli #10794](https://github.com/kirodotdev/Kiro/issues/10794).
+
+### 5.1 Kiro Crew: hallazgos (fuentes oficiales, revisadas el 8 de diciembre de 2026)
+
+| Tema | Hallazgo | Fuente |
+|---|---|---|
+| Producto | Espacio de trabajo de desarrollo persistente y de código abierto (Apache-2.0), publicado por AWS el 4 de agosto de 2026; nació como proyecto interno de Amazon. Usa Kiro CLI como motor por defecto vía ACP; tiene app de escritorio, dashboard web y CLI | [anuncio](https://kiro.dev/blog/introducing-kiro-crew/), [repositorio](https://github.com/kirodotdev/kirocrew) |
+| Steerings de proyecto | `<proyecto>/.kiro/steering/*.md` se hereda en cada sesión lanzada desde ese workspace; la lista del panel muestra el modo de inclusión de cada archivo | [Crew steering](https://kiro.dev/docs/crew/capabilities/steering/) |
+| Steerings adicionales | Cada carpeta de sesión puede agregar hasta 16 directorios de steering (`~` permitido); se suman al steering de proyecto, agente y crewmate | [Crew steering](https://kiro.dev/docs/crew/capabilities/steering/) |
+| Steerings globales | `~/.kiro/steering/` es la fuente de usuario y `<proyecto>/.kiro/steering/` la de workspace (código). La regla general de Kiro: si hay conflicto, gana el workspace | [issue Crew #3551](https://github.com/kirodotdev/KiroCrew/issues/3551), [Kiro steering](https://kiro.dev/docs/steering/) |
+| Skills | Propios de Crew en `~/.kiro/crew/skills/<name>/SKILL.md`: siempre activos, bajo demanda (índice con `skill_search`) o por disparador. Crew también resuelve `<proyecto>/.kiro/skills/` | [Crew skills](https://kiro.dev/docs/crew/capabilities/skills/), [issue Crew #3551](https://github.com/kirodotdev/KiroCrew/issues/3551) |
+| Hooks | Configuración propia en `~/.kiro/crew/hooks.json`; desde Crew 0.12.0 también ejecuta scripts de `~/.kiro/hooks`. Disparadores: `AgentSpawn`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`. Los eventos de archivo (`FileCreated`, `FileEdited`, `FileDeleted`) se guardan pero **no se disparan**. Los hooks declarados por el agente de un proyecto se ejecutan solo si la persona los activa para esa carpeta | [Crew hooks](https://kiro.dev/docs/crew/capabilities/hooks/) |
+| MCP | Panel Customize → MCP Servers; servidores añadidos desde el panel en `~/.kiro/crew/mcp.json`; lee `~/.kiro/settings/mcp.json` (global de Kiro) sin modificarlo. Servidores de proyecto: no se cargan de forma automática (decisión de confianza pendiente) | [Crew MCP](https://kiro.dev/docs/crew/capabilities/mcp-tools/), [issue Crew #3551](https://github.com/kirodotdev/KiroCrew/issues/3551) |
+| Memoria persistente | Seis capas: preferencias, proyectos, historial reciente, memoria semántica (SQLite + FAISS opcional, búsqueda híbrida), memoria episódica y lecciones aprendidas. Archivos en `~/.kiro/crew/workspace/memory/`. Se inyecta en cada sesión nueva | [Crew memory](https://kiro.dev/docs/crew/features/memory/) |
+| RAG (Knowledge Library) | Biblioteca curada: archivos, carpetas, páginas web o Amazon Bedrock Knowledge Base; fragmenta e indexa; búsqueda con `local_knowledge_search` (palabras clave, grafo y vectores) con citas | [Crew knowledge](https://kiro.dev/docs/crew/features/knowledge/) |
+
+Pendiente de verificar:
+- Que la aplicación instalada por Jorge sea este producto Kiro Crew y qué versión tiene.
+- Si Crew aplica los modos `fileMatch`, `manual` y `auto` igual que el IDE (`NOT_VERIFIED`; lo confirma la comprobación d de SPEC-015).
+- Supuesto: el gateway de la organización solo afecta el enrutamiento del modelo, no los formatos `.kiro/`.
+
+**Memoria de Crew frente a SDLC-Manager [PROPUESTA]:** no duplicar la memoria conversacional de Crew (preferencias de estilo, historial, lecciones personales), que Crew mantiene sola y vive en el perfil de usuario. SDLC-Manager conserva memoria de **ingeniería con estado y evidencia**: experiencias aprobadas, evidencias `VERIFIED/REJECTED` y gates, separada por ámbito (D-08). Se entregan como archivos exportados o por `get_task_context`; no se escribe en `~/.kiro/crew/`. Para RAG, una opción es registrar el catálogo exportado como carpeta de la Knowledge Library, siempre con confirmación manual y solo en el ámbito correspondiente; queda pendiente de validar.
+
+## 6. Orden de validación (confirmado)
+
+1. Kiro (Kiro Crew) en el trabajo. 2. Codex en proyectos personales. 3. Claude Code cuando exista licencia. 4. OpenCode en pausa.
+
+## 7. Registro de decisiones
+
+| ID | Decisión | Estado | Resolución |
+|---|---|---|---|
+| D-01 | Nombre canónico del evento de archivo | **Aceptada** (Jorge, 2026-12-08) | `file_changed`; `file_change` es alias obsoleto. |
+| D-02 | Transporte | **Aceptada** (Jorge, 2026-12-08) | Solo `stdio`; HTTP y autenticación fuera de alcance. |
+| D-03 | Dónde viven los steerings | **Aceptada** (Jorge, 2026-12-08) | Catálogo central por ámbito (organización o personal), exportado a cada repositorio. |
+| D-08 | Herencia de preferencias personales hacia el trabajo | **Aceptada** (Jorge, 2026-12-08) | La instancia de trabajo nunca hereda preferencias personales. |
+| D-04 | Licencia | Pendiente | Decidir antes de publicar o aceptar contribuciones. |
+| D-05 | Dependabot | **Resuelta** (fusionada, 2026-12-10) | La PR #26 se cerró; la #27 (github-actions) y la #28 (pip, reemplaza a la #26) se fusionaron en `main`, junto con la PR #24. |
+| D-06 | Superficie de Kiro Crew en el trabajo | **Aceptada: IDE-like (Kiro Crew)** (Jorge, 2026-12-08) | Aplicación con ventana; aplican los modos `fileMatch`, `manual` y `auto`. El respaldo compatible con el CLI es opcional. Versión instalada aún por registrar. |
+| D-07 | Cierre de SPEC-010 | Pendiente | Tareas 2, 4, 7 y 8 abiertas. |
+| D-09 | Retirar el transporte `stdio` propio | Pendiente | Retirar si las pruebas pasan con `MCPServer.run("stdio")`. |
+| D-10 | Formato del error MCP | Pendiente | Recomendado JSON. |
+| D-11 | Promover prácticas aprobadas a steerings | Pendiente | Fuera del MVP. |
+| D-12 | Herencia entre perfiles (`extends`) | Pendiente | Fuera del MVP. |
+| D-13 | Ubicación del catálogo personal | Pendiente | Lo decide el mantenedor. |
+| D-14 | Skills que referencian steerings por id | Pendiente | Recomendado no en el MVP. |
+| D-15 | `$ARGUMENTS` en el cuerpo de skills | Pendiente | No usarlo en el MVP. |
+| D-16 | Skills iniciales | Pendiente | Los define el mantenedor. |
+| D-17 | `project_id` obligatorio u opcional | Pendiente | Recomendado opcional. |
+| D-18 | Fases válidas | Pendiente | Etapas del workflow más eventos de `SdlcEventType`. |
+| D-19 | Presupuesto de contexto por cliente | Pendiente | Ajustar tras la validación. |
+| D-20 | Tomar el control de `tech.md` de Kiro | Pendiente | Recomendado no. |
+| D-21 | Referencias `#[[file:...]]` en steerings | Pendiente | Pasarlas tal cual solo a Kiro. |
+| D-22 | `PreToolUse` para `BLOCK` | Pendiente | Fuera del MVP. |
+| D-23 | Dónde se guarda la evidencia del trabajo antes de sanitizarla | Pendiente | Solo en esa máquina. |
+| D-24 | Alcance de la prueba de `BLOCK` | Pendiente | Una regla ficticia por cliente. |

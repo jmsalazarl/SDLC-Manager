@@ -72,6 +72,7 @@ Se implementará una integración vertical reutilizando el CLI, MCP, `SdlcEventP
 - La instalación soporta checkout y wheel: usa `uv --project` en desarrollo y `sdlc-manager` cuando el paquete esta instalado.
 - El estado global de la integración permanece `PARTIAL` hasta completar pruebas E2E de visibilidad en cada cliente.
 - Todo cambio de esquema requiere una migración Alembic aditiva y pruebas de actualización.
+- Nota 2026-12-08: la dirección Companion (SPEC-011) reordena la validación por cliente: Kiro primero en el trabajo, Codex después, Claude Code cuando exista licencia; OpenCode queda en pausa (ADR-0016 y ADR-0017). Esta spec conserva su alcance. Las tareas 2, 4, 7 y 8 siguen abiertas; su cierre o traslado a SPEC-015 es la decisión pendiente D-07. Nota 2026-12-10: la PR #24 está fusionada en `main`.
 
 ## Task Dependency Graph
 
