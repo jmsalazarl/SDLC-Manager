@@ -1,0 +1,15 @@
+specId: SPEC-012
+name: mcp-foundation-fixes
+version: 0.2.0
+status: proposed
+owner: project-owner
+createdAt: "2026-12-08"
+updatedAt: "2026-12-08"
+documents:
+  - requirements.md
+  - design.md
+  - tasks.md
+dependencies:
+  - SPEC-001
+  - SPEC-004
+  - SPEC-011
